@@ -25,12 +25,16 @@ def run_git(args, env=None, check=True):
                           text=True, check=check)
 
 
-def plan(rng, days, max_per_day, now):
+def parse_date(s):
+    return datetime.strptime(s, "%Y-%m-%d").date()
+
+
+def plan(rng, start, end, max_per_day, now):
     """Yield (datetime, message) in chronological order, mimicking human habits."""
     tz = now.tzinfo
     last_msg = None
-    for offset in range(days - 1, -1, -1):
-        day = (now - timedelta(days=offset)).date()
+    for offset in range((end - start).days + 1):
+        day = start + timedelta(days=offset)
         weekend = day.weekday() >= 5
         if rng.random() < (0.60 if weekend else 0.20):  # skip most weekends, some weekdays
             continue
@@ -56,7 +60,9 @@ def plan(rng, days, max_per_day, now):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--days", type=int, default=365, help="days back from today (default 365)")
+    p.add_argument("--days", type=int, default=365, help="days back from --end (default 365)")
+    p.add_argument("--start", type=parse_date, help="first day, YYYY-MM-DD (overrides --days)")
+    p.add_argument("--end", type=parse_date, help="last day, YYYY-MM-DD (default today)")
     p.add_argument("--max-per-day", type=int, default=6)
     p.add_argument("--seed", type=int, help="reproducible random seed")
     p.add_argument("--file", help="append to this file and commit it instead of empty commits")
@@ -76,8 +82,12 @@ def main():
 
     rng = random.Random(args.seed)
     now = datetime.now().astimezone()
-    entries = sorted(plan(rng, args.days, args.max_per_day, now))
-    print(f"{len(entries)} commits over the last {args.days} days"
+    end = args.end or now.date()
+    start = args.start or end - timedelta(days=args.days - 1)
+    if start > end:
+        p.error("--start must be <= --end")
+    entries = sorted(plan(rng, start, end, args.max_per_day, now))
+    print(f"{len(entries)} commits from {start} to {end}"
           f"{' (dry run)' if args.dry_run else ''}")
     if args.dry_run:
         for when, msg in entries[:10]:
